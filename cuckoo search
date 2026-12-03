@@ -1,0 +1,76 @@
+import numpy as np
+import math
+
+def objective_function(x):
+    # Sphere function: Global minimum is 0 at [0, 0, ..., 0]
+    return np.sum(x ** 2)
+
+def levy_flight(beta, dim):
+    # Mantegna's algorithm to generate Levy flight step sizes
+    sigma_u = (
+        math.gamma(1 + beta) * math.sin(math.pi * beta / 2) /
+        (math.gamma((1 + beta) / 2) * beta * (2 ** ((beta - 1) / 2)))
+    ) ** (1 / beta)
+    
+    u = np.random.normal(0, sigma_u, size=dim)
+    v = np.random.normal(0, 1, size=dim)
+    step = u / (np.abs(v) ** (1 / beta))
+    return step
+
+def cuckoo_search(n_nests=25, dim=2, bounds=(-10, 10), pa=0.25, max_iter=500):
+    low, high = bounds
+    
+    # 1. Initialize host nests randomly within bounds
+    nests = np.random.uniform(low, high, (n_nests, dim))
+    fitness = np.array([objective_function(nest) for nest in nests])
+    
+    # Track the best nest found so far
+    best_idx = np.argmin(fitness)
+    best_nest = nests[best_idx].copy()
+    best_fitness = fitness[best_idx]
+    
+    beta = 1.5      # Levy flight exponent (typically 1.5)
+    alpha = 0.01    # Step size scaling factor
+    
+    for _ in range(max_iter):
+        # 2. Generate new solutions via Levy flights
+        for i in range(n_nests):
+            step = levy_flight(beta, dim)
+            new_nest = nests[i] + alpha * step * (nests[i] - best_nest)
+            new_nest = np.clip(new_nest, low, high) # Keep within bounds
+            
+            new_fitness = objective_function(new_nest)
+            
+            # 3. Choose a random nest j and replace if the new solution is better
+            j = np.random.randint(0, n_nests)
+            if new_fitness < fitness[j]:
+                nests[j] = new_nest
+                fitness[j] = new_fitness
+                
+        # 4. Abandon a fraction (pa) of worst nests and build new ones
+        # Sort nests from best (lowest fitness) to worst (highest fitness)
+        sorted_indices = np.argsort(fitness)
+        nests = nests[sorted_indices]
+        fitness = fitness[sorted_indices]
+        
+        n_abandon = int(pa * n_nests)
+        for i in range(n_nests - n_abandon, n_nests):
+            # Generate new nests using biased/selective random walks
+            d1, d2 = np.random.randint(0, n_nests, 2)
+            r = np.random.rand()
+            nests[i] = nests[i] + r * (nests[d1] - nests[d2])
+            nests[i] = np.clip(nests[i], low, high)
+            fitness[i] = objective_function(nests[i])
+            
+        # 5. Update the global best solution
+        current_best_idx = np.argmin(fitness)
+        if fitness[current_best_idx] < best_fitness:
+            best_fitness = fitness[current_best_idx]
+            best_nest = nests[current_best_idx].copy()
+            
+    return best_nest, best_fitness
+
+# --- Example Usage ---
+best_pos, min_val = cuckoo_search(n_nests=25, dim=3, bounds=(-10, 10), max_iter=500)
+print(f"Best Position: {np.round(best_pos, 5)}")
+print(f"Minimum Value: {min_val:.8f}")
